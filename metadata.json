@@ -1,0 +1,6 @@
+{
+  "name": "ChartPulse",
+  "description": "AI candlestick chart analyzer for identifying zones, candle patterns, next-move direction, and probability percentages with animated overlays in Bengali.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

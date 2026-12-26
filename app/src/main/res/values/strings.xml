@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">ChartPulse</string>
+    <string name="nav_live_chart">লাইভ চার্ট</string>
+    <string name="nav_ai_scanner">AI স্ক্যানার</string>
+    <string name="nav_guide">প্যাটার্ন গাইড</string>
+    <string name="nav_history">ইতিহাস</string>
+    <string name="cd_app_logo">ChartPulse logo</string>
+    <string name="cd_hero_banner">ChartPulse candlestick analysis scanner artwork</string>
+    <string name="cd_selected_chart">Uploaded trading chart screenshot for analysis</string>
+    <string name="cd_toggle_language">Toggle language between Bengali and English</string>
+    <string name="cd_stealth_hud">Toggle stealth floating HUD mode</string>
+    <string name="cd_delete_history">Delete saved analysis record</string>
+    <string name="cd_close_dialog">Close dialog</string>
+    <string name="disclaimer_short">শিক্ষামূলক বিশ্লেষণ টুল • কোনো আর্থিক পরামর্শ বা লাভের নিশ্চয়তা নয়</string>
+</resources>
