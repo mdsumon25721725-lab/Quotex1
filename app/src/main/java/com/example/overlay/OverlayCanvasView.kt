@@ -356,37 +356,38 @@ class OverlayCanvasView(context: Context) : View(context) {
                 SignalDirection.WAIT -> "● WAIT"
             }
 
-            // Sleek trajectory vector on the right quadrant
-            val startX = w * 0.68f
-            val endX = w * 0.90f
-            val baseY = h * 0.52f
+            // Sleek trajectory vector aligned cleanly in Quotex's right-side open expiry space
+            val startX = w * 0.56f
+            val endX = w * 0.84f
+            val baseY = h * 0.46f
             val targetY = when (result.direction) {
-                SignalDirection.CALL -> h * 0.34f
-                SignalDirection.PUT -> h * 0.70f
-                SignalDirection.WAIT -> h * 0.52f
+                SignalDirection.CALL -> h * 0.30f
+                SignalDirection.PUT -> h * 0.62f
+                SignalDirection.WAIT -> h * 0.46f
             }
             val curEndX = startX + (endX - startX) * predAlpha
             val curEndY = baseY + (targetY - baseY) * predAlpha
 
             // Faint directional channel
-            strokePaint.strokeWidth = dp(1.8f)
-            strokePaint.color = withAlpha(dColor, 0.88f * predAlpha)
+            strokePaint.strokeWidth = dp(2f)
+            strokePaint.color = withAlpha(dColor, 0.90f * predAlpha)
             strokePaint.strokeCap = Paint.Cap.ROUND
             path.reset()
             path.moveTo(startX, baseY)
-            path.quadTo((startX + curEndX) / 2f, baseY + (curEndY - baseY) * 0.35f, curEndX, curEndY)
+            path.quadTo((startX + curEndX) / 2f, baseY + (curEndY - baseY) * 0.32f, curEndX, curEndY)
             canvas.drawPath(path, strokePaint)
 
             // Crisp open chevron arrowhead
             if (result.direction != SignalDirection.WAIT) {
-                val head = dp(7.5f)
+                val head = dp(8f)
                 val dirSign = if (result.direction == SignalDirection.CALL) 1f else -1f
                 canvas.drawLine(curEndX, curEndY, curEndX - head, curEndY + head * 0.35f * dirSign, strokePaint)
                 canvas.drawLine(curEndX, curEndY, curEndX - head * 0.35f, curEndY + head * 1.15f * dirSign, strokePaint)
             }
 
-            // Slim top telemetry bar
-            val summary = "${result.zones.size} জোন • ${result.patterns.size} প্যাটার্ন • ${result.trendLabelBn}"
+            // Slim top telemetry bar with explicit engine source tag
+            val engineTag = if (result.isAiGenerated) "AI" else "LIVE CV"
+            val summary = "$engineTag • ${result.zones.size} জোন • ${result.patterns.size} প্যাটার্ন • ${result.trendLabelBn}"
             drawTopStatusChip(
                 canvas = canvas,
                 w = w,
@@ -420,12 +421,22 @@ class OverlayCanvasView(context: Context) : View(context) {
         title: String,
         subtitle: String
     ) {
-        val topMargin = dp(42f)
+        val topMargin = dp(80f)
+        val maxTextW = w - dp(68f)
+        val safeSub = if (hudSubPaint.measureText(subtitle) > maxTextW) {
+            var s = subtitle
+            while (s.length > 4 && hudSubPaint.measureText("$s…") > maxTextW) {
+                s = s.dropLast(1)
+            }
+            "$s…"
+        } else {
+            subtitle
+        }
         val titleW = hudTitlePaint.measureText(title)
-        val subW = hudSubPaint.measureText(subtitle)
+        val subW = hudSubPaint.measureText(safeSub)
         val contentW = maxOf(titleW + dp(18f), subW)
-        val pillW = (contentW + dp(28f)).coerceAtMost(w - dp(32f))
-        val pillH = dp(46f)
+        val pillW = (contentW + dp(30f)).coerceAtMost(w - dp(32f))
+        val pillH = dp(48f)
         val left = (w - pillW) / 2f
 
         rectF.set(left, topMargin, left + pillW, topMargin + pillH)
@@ -433,7 +444,7 @@ class OverlayCanvasView(context: Context) : View(context) {
         canvas.drawRoundRect(rectF, dp(12f), dp(12f), fillPaint)
         strokePaint.pathEffect = null
         strokePaint.strokeWidth = dp(0.9f)
-        strokePaint.color = withAlpha(badgeColor, 0.75f * statusOpacity)
+        strokePaint.color = withAlpha(badgeColor, 0.78f * statusOpacity)
         canvas.drawRoundRect(rectF, dp(12f), dp(12f), strokePaint)
 
         // Left vertical accent indicator
@@ -444,10 +455,10 @@ class OverlayCanvasView(context: Context) : View(context) {
         )
 
         hudTitlePaint.color = withAlpha(badgeColor, statusOpacity)
-        canvas.drawText(title, left + dp(18f), topMargin + dp(20f), hudTitlePaint)
+        canvas.drawText(title, left + dp(18f), topMargin + dp(21f), hudTitlePaint)
 
-        hudSubPaint.color = withAlpha(colorTextPrimary, 0.85f * statusOpacity)
-        canvas.drawText(subtitle, left + dp(18f), topMargin + dp(36f), hudSubPaint)
+        hudSubPaint.color = withAlpha(colorTextPrimary, 0.88f * statusOpacity)
+        canvas.drawText(safeSub, left + dp(18f), topMargin + dp(38f), hudSubPaint)
     }
 
     private fun withAlpha(color: Int, alphaFraction: Float): Int {

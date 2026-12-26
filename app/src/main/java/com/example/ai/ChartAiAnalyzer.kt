@@ -12,6 +12,7 @@ import com.example.model.PatternType
 import com.example.model.SignalDirection
 import com.example.model.ZoneType
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.QuotaExceededException
@@ -52,6 +53,21 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
 )
 
 class ChartAiAnalyzer {
+
+    companion object {
+        fun ensureFirebaseReady(context: Context): Boolean {
+            return try {
+                if (FirebaseApp.getApps(context).isNotEmpty()) {
+                    true
+                } else {
+                    FirebaseApp.initializeApp(context) != null
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "FirebaseApp unavailable in this build: ${e.message}")
+                false
+            }
+        }
+    }
 
     private val zoneSchema = Schema.obj(
         properties = mapOf(

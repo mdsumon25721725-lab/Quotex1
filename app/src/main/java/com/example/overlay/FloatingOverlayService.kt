@@ -37,10 +37,13 @@ import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.ai.ChartAiAnalyzer
+import com.example.ai.configureAppCheck
 import com.example.data.local.ChartPulseDatabase
 import com.example.data.local.ScanHistoryMapper
+import com.example.engine.QuotexChartVisionEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -76,6 +79,9 @@ class FloatingOverlayService : Service() {
     private var expandedMenu: LinearLayout? = null
     private var isMenuExpanded = false
     private var isCapturing = false
+    private var isAutoLive = false
+    private var autoLiveJob: Job? = null
+    private var autoLiveButton: TextView? = null
 
     private var screenWidth = 1080
     private var screenHeight = 2400
@@ -88,6 +94,10 @@ class FloatingOverlayService : Service() {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         resolveDisplayMetrics()
         createNotificationChannel()
+        // Safely ensure Firebase/AppCheck if google-services.json is configured in this build
+        if (ChartAiAnalyzer.ensureFirebaseReady(applicationContext)) {
+            configureAppCheck(applicationContext, null)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -268,8 +278,15 @@ class FloatingOverlayService : Service() {
                 collapseMenu()
                 captureAndAnalyze()
             })
-            menu.addView(makeMenuButton("ক্লিয়ার / Clear", Color.parseColor("#5DA9F6")) {
+            val autoBtn = makeMenuButton("অটো লাইভ: বন্ধ", Color.parseColor("#5DA9F6")) {
+                toggleAutoLive()
                 collapseMenu()
+            }
+            autoLiveButton = autoBtn
+            menu.addView(autoBtn)
+            menu.addView(makeMenuButton("ক্লিয়ার / Clear", Color.parseColor("#98A3B5")) {
+                collapseMenu()
+                stopAutoLive()
                 overlayCanvasView?.clearAll()
             })
             menu.addView(makeMenuButton("অ্যাপ খুলুন", Color.parseColor("#E0A83B")) {
@@ -280,6 +297,7 @@ class FloatingOverlayService : Service() {
                 startActivity(launch)
             })
             menu.addView(makeMenuButton("বন্ধ করুন / Exit", Color.parseColor("#EA4C61")) {
+                stopAutoLive()
                 stopSelf()
             })
 
@@ -383,7 +401,32 @@ class FloatingOverlayService : Service() {
         }
     }
 
-    private fun captureAndAnalyze() {
+    private fun toggleAutoLive() {
+        if (isAutoLive) {
+            stopAutoLive()
+        } else {
+            isAutoLive = true
+            autoLiveButton?.text = "অটো লাইভ: চালু ✓"
+            autoLiveButton?.setTextColor(Color.parseColor("#16BD84"))
+            autoLiveJob?.cancel()
+            autoLiveJob = scope.launch {
+                while (isAutoLive) {
+                    captureAndAnalyze(quickCvPreferred = true)
+                    delay(3_600L)
+                }
+            }
+        }
+    }
+
+    private fun stopAutoLive() {
+        isAutoLive = false
+        autoLiveJob?.cancel()
+        autoLiveJob = null
+        autoLiveButton?.text = "অটো লাইভ: বন্ধ"
+        autoLiveButton?.setTextColor(Color.parseColor("#5DA9F6"))
+    }
+
+    private fun captureAndAnalyze(quickCvPreferred: Boolean = false) {
         if (isCapturing) return
         val reader = imageReader
         if (reader == null || mediaProjection == null) {
@@ -401,29 +444,46 @@ class FloatingOverlayService : Service() {
         }
 
         scope.launch {
+            var frame: Bitmap? = null
             try {
                 // Temporarily hide bubble & previous overlay so Quotex chart capture is 100% clean
                 bubbleContainer?.visibility = View.INVISIBLE
                 overlayCanvasView?.clearAll()
                 delay(140L)
 
-                val frame = withContext(Dispatchers.Default) { acquireLatestBitmap(reader) }
+                frame = withContext(Dispatchers.Default) { acquireLatestBitmap(reader) }
                 bubbleContainer?.visibility = View.VISIBLE
 
-                if (frame == null) {
+                val captured = frame
+                if (captured == null) {
                     overlayCanvasView?.showError("স্ক্রিন ফ্রেম পাওয়া যায়নি — আবার ট্যাপ করুন।")
                     return@launch
                 }
 
-                // Start precision optical scan sweep while Gemini analyzes the real Quotex chart!
+                // Start precision optical scan sweep directly over Quotex
                 overlayCanvasView?.startOpticalScan()
 
-                val result = aiAnalyzer.analyzeBitmap(
-                    bitmap = frame,
-                    assetLabel = "Live Overlay Scan",
-                    timeframe = "Auto"
-                )
-                frame.recycle()
+                val firebaseReady = ChartAiAnalyzer.ensureFirebaseReady(applicationContext)
+                val result = if (!quickCvPreferred && firebaseReady) {
+                    try {
+                        aiAnalyzer.analyzeBitmap(
+                            bitmap = captured,
+                            assetLabel = "Quotex Live Scan",
+                            timeframe = "Auto"
+                        )
+                    } catch (aiError: Exception) {
+                        Log.w(TAG, "AI Vision unavailable, switching to real on-device CV scan", aiError)
+                        withContext(Dispatchers.Default) {
+                            QuotexChartVisionEngine.analyze(captured, "Quotex Live", "Auto")
+                        }
+                    }
+                } else {
+                    // Instant real on-device candlestick pixel analysis (works offline & without Firebase!)
+                    delay(480L) // Brief smooth optical sweep so animation feels crisp & intentional
+                    withContext(Dispatchers.Default) {
+                        QuotexChartVisionEngine.analyze(captured, "Quotex Live", "Auto")
+                    }
+                }
 
                 overlayCanvasView?.showAnalysis(result)
                 OverlayStateBridge.update {
@@ -437,20 +497,23 @@ class FloatingOverlayService : Service() {
                 }
 
                 // Save scan to local Room history automatically
-                withContext(Dispatchers.IO) {
-                    ChartPulseDatabase.getInstance(applicationContext)
-                        .scanHistoryDao()
-                        .insert(ScanHistoryMapper.toEntity(result))
+                if (result.zones.isNotEmpty() || result.patterns.isNotEmpty()) {
+                    withContext(Dispatchers.IO) {
+                        ChartPulseDatabase.getInstance(applicationContext)
+                            .scanHistoryDao()
+                            .insert(ScanHistoryMapper.toEntity(result))
+                    }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Live overlay analysis error", e)
                 bubbleContainer?.visibility = View.VISIBLE
-                val msg = e.localizedMessage ?: "AI বিশ্লেষণ ব্যর্থ হয়েছে।"
+                val msg = e.localizedMessage ?: "স্ক্যান ব্যর্থ হয়েছে।"
                 overlayCanvasView?.showError(msg)
                 OverlayStateBridge.update {
                     it.copy(isScanning = false, lastMessageBn = msg, lastMessageEn = msg)
                 }
             } finally {
+                runCatching { frame?.recycle() }
                 isCapturing = false
             }
         }
@@ -528,6 +591,7 @@ class FloatingOverlayService : Service() {
     private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
+        stopAutoLive()
         scope.cancel()
         mainHandler.removeCallbacksAndMessages(null)
         releaseProjection()
